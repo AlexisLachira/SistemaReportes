@@ -109,6 +109,11 @@ export const updateEquipo = async (id, data) => {
 export const deleteEquipo = async (id) => {
   const [incidents, maintenance] = await Promise.all([getIncidents(), getMantenimientos()]);
   const equipment = await getEquipoById(id);
+  const measurementResponse = await fetch(`${BASE_URL}/medicionesPredictivas`);
+  if (measurementResponse.ok) {
+    const measurements = await measurementResponse.json();
+    if (measurements.some(m => String(m.equipoId) === String(id))) throw new Error('El equipo tiene mediciones predictivas. Use el estado Retirado.');
+  } else if (measurementResponse.status !== 404) throw new Error('No se pudo verificar el historial predictivo.');
   if (incidents.some(i => String(i.equipoId) === String(id) || i.codigoEquipo === equipment.codigoPatrimonial) || maintenance.some(m => String(m.equipoId) === String(id) || m.codigoEquipo === equipment.codigoPatrimonial)) throw new Error('El equipo tiene historial. Use el estado Retirado en lugar de eliminarlo.');
   const response = await fetch(`${EQUIPOS_URL}/${id}`, {
     method: "DELETE",
@@ -232,4 +237,19 @@ export const getEquipoByCodigo = async (codigo) => {
   const matches = (await getEquipos()).filter(e => String(e.codigoPatrimonial) === code);
   if (matches.length > 1) throw new Error('Código duplicado en el inventario. Contacte al administrador.');
   return matches[0] || null;
+};
+
+// Separate collection: existing equipment and maintenance records remain unchanged.
+const MEDICIONES_URL = `${BASE_URL}/medicionesPredictivas`;
+export const getMediciones = async () => {
+  const response = await fetch(MEDICIONES_URL);
+  if (!response.ok) throw new Error('Mediciones no disponibles. Verifique la colección medicionesPredictivas en la API.');
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error('Respuesta de mediciones inválida.');
+  return rows;
+};
+export const createMedicion = async data => {
+  const response = await fetch(MEDICIONES_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  if (!response.ok) throw new Error('No se pudo guardar la medición.');
+  return response.json();
 };

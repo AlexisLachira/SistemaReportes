@@ -15,7 +15,7 @@ export default function ScheduledMaintenances() {
   const [equipos, setEquipos] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [incidencias, setIncidencias] = useState([]);
-  const [form, setForm] = useState({ ...initial, equipoId: selectedId });
+  const [form, setForm] = useState({ ...initial, equipoId: selectedId, tipoMantenimiento: params.get('tipo') === 'Predictivo' ? 'Predictivo' : 'Preventivo', evidenciaCondicion: params.get('evidencia') || '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export default function ScheduledMaintenances() {
   const visible = items.filter(x => (admin || sameId(x.tecnicoId, user?.id)) && (!filter || maintenanceState(x) === filter));
   return <section className="card shadow-sm mb-4"><div className="card-body">
     <h2 className="h5">Mantenimientos programados por equipo</h2>
-    <p className="text-muted small">El preventivo se programa por fecha. El predictivo documenta una evaluación basada en mediciones y análisis; no genera predicciones automáticas. Las reparaciones de fallas se asignan desde una incidencia.</p>
+    <p className="text-muted small">El preventivo se programa por fecha. El predictivo puede usar la evaluación de tendencias del historial del equipo o evidencia técnica externa. Las reparaciones de fallas se asignan desde una incidencia.</p>
     {error && <div className="alert alert-danger" role="alert">{error}</div>}
     {notice && <div className="alert alert-success" role="status">{notice}</div>}
     {admin && <form onSubmit={save} className="row g-3 mb-4">

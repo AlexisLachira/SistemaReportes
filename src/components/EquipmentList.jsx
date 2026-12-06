@@ -1,3 +1,5 @@
+import { predictiveAssessment } from '../domain/predictive';
+import { getMediciones } from '../services/api';
 import { preventiveSchedule, equipmentCanBeScheduled } from '../domain/maintenance';
 import { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,6 +10,7 @@ function EquipmentList() {
   const [equipos, setEquipos] = useState([]);
   const [incidencias, setIncidencias] = useState([]);
   const [mantenimientos, setMantenimientos] = useState([]);
+  const [mediciones, setMediciones] = useState(null);
   const [loading, setLoading] = useState(true);
   const { user } = useContext(AuthContext);
 
@@ -29,6 +32,7 @@ function EquipmentList() {
       setEquipos(eqData);
       setIncidencias(incData);
       setMantenimientos(mantData);
+      try { setMediciones(await getMediciones()); } catch { setMediciones(null); }
     } catch (error) {
       console.error('Error al cargar datos del inventario:', error);
     } finally {
@@ -102,6 +106,7 @@ function EquipmentList() {
   const equiposProcesados = equipos.map(e => ({
     ...e,
     seguimiento: preventiveSchedule(e, mantenimientos, incidencias),
+    predictivo: mediciones === null ? 'No disponible' : predictiveAssessment(e, mediciones).status,
     antiguedadTexto: calcularAntiguedad(e.fechaAdquisicion)
   }));
 
@@ -111,7 +116,7 @@ function EquipmentList() {
       (filtroLab === '' || e.laboratorio === filtroLab) &&
       (filtroTipo === '' || e.tipoEquipo === filtroTipo) &&
       (filtroEstado === '' || e.estado === filtroEstado) &&
-      (!filtroSeguimiento || e.seguimiento.label === filtroSeguimiento) // Changed to use e.estado (operational)
+      (!filtroSeguimiento || e.seguimiento.label === filtroSeguimiento || e.seguimiento.complianceLabel === filtroSeguimiento) // Changed to use e.estado (operational)
     );
   });
 
@@ -172,14 +177,14 @@ function EquipmentList() {
                   <th>Criticidad</th>
                   <th>Antigüedad</th>
                   <th>Operativo</th>
-                  <th>Seguimiento de mantenimiento</th><th>Evaluación del equipo</th>
+                  <th>Seguimiento preventivo</th><th>Evaluación predictiva</th><th>Evaluación del equipo</th>
                   <th className="text-end">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {equiposFiltrados.length === 0 ? (
                   <tr>
-                    <td colSpan="10" className="text-center text-muted py-4">
+                    <td colSpan="11" className="text-center text-muted py-4">
                       No se encontraron equipos.
                     </td>
                   </tr>
@@ -202,11 +207,13 @@ function EquipmentList() {
                         </span>
                       </td>
                       <td>
-                        <span className={`badge ${getMantenimientoBadge(equipo.seguimiento.label)}`}>
-                          {equipo.seguimiento.label}
+                        <span className={`badge ${getMantenimientoBadge(equipo.seguimiento.complianceLabel)}`}>
+                          {equipo.seguimiento.complianceLabel}
                         </span>
-                        <small className="d-block text-muted">{equipo.seguimiento.next ? `Fecha: ${equipo.seguimiento.next}` : 'Sin fecha prevista'}</small>
+                        <small className="d-block text-muted">{equipo.seguimiento.due ? `Fecha límite: ${equipo.seguimiento.due}` : 'Sin fecha límite'}</small>
+                        {equipo.seguimiento.scheduled && <small className="d-block">{equipo.seguimiento.label} · Cita: {equipo.seguimiento.scheduled}</small>}
                       </td>
+                      <td><span className="badge bg-secondary">{equipo.predictivo}</span></td>
                       <td><small>{new Date().getFullYear() - new Date(equipo.fechaAdquisicion).getFullYear() >= 5 ? 'Evaluar reemplazo' : incidencias.filter(i => String(i.equipoId) === String(equipo.id) || i.codigoEquipo === equipo.codigoPatrimonial).length >= 3 ? 'Revisar fallas recurrentes' : 'Sin recomendación'}</small></td>
                       <td className="text-end">
                         <Link to={`/equipo/${equipo.codigoPatrimonial}/historial`} className="btn btn-sm btn-outline-info me-2" title="Ver Historial">

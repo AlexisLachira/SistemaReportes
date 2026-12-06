@@ -11,6 +11,11 @@ const port = Number(process.argv[3] || 3001);
 const host = process.argv[4] || 'localhost';
 const db = new Low(new NormalizedAdapter(new JSONFile(file)), {});
 await db.read();
+// Migrate existing development data without altering other collections.
+if (!Array.isArray(db.data.medicionesPredictivas)) {
+  db.data.medicionesPredictivas = [];
+  await db.write();
+}
 // Add stable foreign keys for legacy records without replacing patrimonial codes.
 for (const incident of db.data.incidencias || []) {
   if (!incident.equipoId) incident.equipoId = db.data.equipos?.find(e => e.codigoPatrimonial === incident.codigoEquipo)?.id || '';

@@ -1,3 +1,4 @@
+import PredictiveAssessment from '../components/PredictiveAssessment';
 import { maintenanceForEquipment, incidentForEquipment, sameId, maintenanceState } from '../domain/maintenance';
 import { useState, useEffect, useContext } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -175,6 +176,7 @@ function EquipmentHistory() {
         </div>
       </div>
 
+      {user.rol !== 'alumno' && <PredictiveAssessment key={equipo.id} equipment={equipo} user={user} incidents={incidencias} />}
       <div className="row g-4 mb-4">
         {/* Info General */}
         <div className="col-12 col-lg-4">
