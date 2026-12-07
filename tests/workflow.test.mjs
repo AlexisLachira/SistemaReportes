@@ -8,6 +8,8 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { maintenanceForEquipment, completedMaintenance, preventiveSchedule, addMonths, equipmentCanBeScheduled, canExecuteMaintenance } from '../src/domain/maintenance.js';
+import { prepareData } from '../src/domain/reports/data.js';
+import { buildReport } from '../src/domain/reports/models.js';
 
 test('Flujo integrado contra JSON Server aislado', async t => {
   const original = await readFile('src/data/db.json', 'utf8');
@@ -16,6 +18,7 @@ test('Flujo integrado contra JSON Server aislado', async t => {
   fixture.incidencias = [{ id: 'legacy-inc', codigoEquipo: legacyEquipment.codigoPatrimonial, estado: 'Cerrada' }];
   fixture.mantenimientos = [{ id: 'legacy-work', incidenciaId: 'legacy-inc', tecnicoId: fixture.tecnicos[0].id, tipoMantenimiento: 'Preventivo', fechaInicio: '2026-01-01', fechaFin: '2026-01-02' }];
   fixture.historialIncidencias = [];
+  fixture.medicionesPredictivas = [];
   fixture.equipos.forEach(e => { e.estado = 'Disponible'; });
   const dir = await mkdtemp(join(tmpdir(), 'unp-flow-'));
   const db = join(dir, 'db.json'); await writeFile(db, JSON.stringify(fixture));
@@ -161,6 +164,17 @@ test('Flujo integrado contra JSON Server aislado', async t => {
       assert.equal(await api.getEquipoByCodigo('74089950422'), null);
       assert.equal(await api.getEquipoByCodigo('NO-EXISTE'), null);
       assert.equal((await api.getEquipoByCodigo(eq.codigoPatrimonial)).id, eq.id);
+    });
+    await t.test('mantenimientos ejecutados aparecen en el centro de reportes sin modificar el flujo', async () => {
+      const [equipos, incidencias, mantenimientos, tecnicos, historial, mediciones] = await Promise.all([
+        api.getEquipos(), api.getIncidents(), api.getMantenimientos(), api.getTecnicos(), api.getHistorial(), api.getMediciones(),
+      ]);
+      const data = prepareData({ equipos, incidencias, mantenimientos, tecnicos, historial, mediciones }, '2026-11-25');
+      const view = buildReport(data, 'mantenimientos', { preset: 'all' }, { code: eq.codigoPatrimonial });
+      assert.ok(['Correctivo', 'Preventivo', 'Predictivo'].every(tipo => view.tables[0].rows
+        .some(row => row[1] === tipo && row[2] === eq.codigoPatrimonial && row[9] === 'Finalizado')));
+      assert.ok(view.tables[0].rows.some(row => row[1] === 'Predictivo' && row.at(-1)));
+      assert.ok(buildReport(data, 'incidencias', { preset: 'all' }).kpis.find(metric => metric.label === 'Resueltas').value > 0);
     });
     assert.equal(await readFile('src/data/db.json', 'utf8'), original, 'La base real no debe cambiar');
   } finally {
