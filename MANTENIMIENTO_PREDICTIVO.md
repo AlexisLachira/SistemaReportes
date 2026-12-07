@@ -178,6 +178,12 @@ Los criterios iniciales configurados en `src/domain/predictive.js` (`policy`) so
 
 ---
 
+### Demostración local con datos ficticios
+
+Ejecuta `node tests/preview.mjs --predictivo` desde la raíz del proyecto y abre [el historial del equipo de demostración](http://127.0.0.1:5419/equipo/740899504221/historial). Inicia sesión como administrador si la aplicación te lo pide. La serie muestra lecturas de 60, 70 y 80 °C, tomadas a intervalos de 10 días. Con el umbral ficticio de 85 °C se obtiene una pendiente de 1 °C por día, R² de 1 y una recomendación de intervención en 5 días.
+
+La demostración usa una copia temporal y se cierra al escribir `stop` en su terminal o al cumplirse 15 minutos.
+
 ## 8. Cambios realizados en la base de datos
 
 - La colección independiente `medicionesPredictivas` se vincula mediante `equipoId`. La migración de arranque permite trabajar con ambos archivos existentes sin publicar una copia de sus registros.
