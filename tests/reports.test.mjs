@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 import { prepareData, reports, scopeData } from '../src/domain/reports/data.js';
 import { buildPdf } from '../src/domain/reports/exportPdf.js';
@@ -186,4 +187,28 @@ test('PDF y Excel de los seis reportes usan el modelo filtrado, preservan códig
   assert.match(report.tables[0].rows[0].at(-1), /84 °C/);
   const rows = XLSX.utils.sheet_to_json(buildWorkbook(report).Sheets['Registros 1'], { header: 1 });
   assert.equal(rows[1][2], '000000000004');
+});
+
+test('la demostración de Vercel usa datos ficticios y marca las descargas', () => {
+  const source = JSON.parse(readFileSync(new URL('../src/data/reportes-demo.json', import.meta.url), 'utf8'));
+  assert.doesNotMatch(JSON.stringify(source), /"(?:usuarios|contrasena|contraseña|dni|telefono|correo|usuarioId)"\s*:/u);
+  assert.equal(source.equipos.length, 18);
+  assert.equal(source.incidencias.length, 49);
+  assert.equal(source.mantenimientos.length, 59);
+  assert.equal(source.mediciones.length, 25);
+  assert.ok(source.equipos.every(row => row.codigoPatrimonial.startsWith('990006')));
+  const data = prepareData(source, source.referenceDate);
+  const range = presetRange('recent', source.referenceDate);
+  for (const id of Object.keys(reports)) {
+    const report = buildReport(data, id, range, {}, { demo: true });
+    assert.match(report.title, /Demostración/);
+    assert.match(report.file, /^UNP_DEMO_/);
+    assert.ok(report.tables[0].rows.length);
+  }
+  const management = buildReport(data, 'gerencial', range, {}, { demo: true });
+  assert.equal(metric(management, 'Alertas predictivas activas').value, 2);
+  const workbook = buildWorkbook(management);
+  const summary = XLSX.utils.sheet_to_json(workbook.Sheets.Resumen, { header: 1 });
+  assert.ok(summary.some(row => row[0]?.includes('Datos ficticios de demostración')));
+  assert.ok(buildPdf(management).output('arraybuffer').byteLength > 0);
 });
