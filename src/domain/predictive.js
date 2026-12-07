@@ -1,32 +1,8 @@
 import { sameId, limaDate, maintenanceForEquipment } from './maintenance.js';
 
-export { limaDate };
+import { dateNumber, indicators, seriesKey, validateMeasurement } from '../../backend/predictive-measurement.mjs';
 
-const DAY = 86400000;
-
-export const indicators = {
-  'Temperatura bajo carga': {
-    label: 'Temperatura del procesador bajo carga',
-    unit: '°C',
-    min: -50,
-    max: 150,
-    integerOnly: false
-  },
-  'Desgaste SSD': {
-    label: 'Porcentaje de desgaste de discos SSD',
-    unit: '%',
-    min: 0,
-    max: 100,
-    integerOnly: false
-  },
-  'Sectores pendientes HDD': {
-    label: 'Cantidad de sectores pendientes en discos HDD',
-    unit: 'sectores',
-    min: 0,
-    max: 1000000,
-    integerOnly: true
-  }
-};
+export { indicators, limaDate, seriesKey, validateMeasurement };
 
 export const policy = {
   minSamples: 3,
@@ -36,62 +12,6 @@ export const policy = {
   horizonDays: 90,
   alertDays: 30
 };
-
-function dateNumber(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
-  const time = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time / DAY : NaN;
-}
-
-const normalize = v => String(v ?? '').trim().toLowerCase();
-
-export function seriesKey(m) {
-  return JSON.stringify([m.indicador, normalize(m.componente), normalize(m.protocolo), Number(m.umbral)]);
-}
-
-export function validateMeasurement(m, today = limaDate()) {
-  const spec = indicators[m.indicador];
-  const value = Number(m.valor);
-  const threshold = Number(m.umbral);
-  if (!spec || !m.componente?.trim() || !m.protocolo?.trim()) {
-    throw new Error('Indique indicador, componente y condiciones comparables de medición.');
-  }
-  if (
-    m.valor == null ||
-    m.umbral == null ||
-    String(m.valor).trim() === '' ||
-    String(m.umbral).trim() === '' ||
-    !Number.isFinite(value) ||
-    !Number.isFinite(threshold) ||
-    value < spec.min ||
-    value > spec.max ||
-    threshold < spec.min ||
-    threshold > spec.max
-  ) {
-    throw new Error('Valor o umbral fuera del rango admitido.');
-  }
-  if (spec.integerOnly && (!Number.isInteger(value) || !Number.isInteger(threshold))) {
-    throw new Error('Los sectores pendientes deben ser números enteros.');
-  }
-  if (m.unidad && String(m.unidad).trim() !== spec.unit) {
-    throw new Error(`La unidad de medida para ${m.indicador} debe ser ${spec.unit}.`);
-  }
-  const day = dateNumber(m.fecha);
-  const todayDay = dateNumber(today);
-  if (!Number.isFinite(day) || !Number.isFinite(todayDay) || day > todayDay) {
-    throw new Error('Ingrese una fecha válida que no sea futura.');
-  }
-  return {
-    indicador: m.indicador,
-    componente: m.componente.trim(),
-    protocolo: m.protocolo.trim(),
-    referenciaTecnica: m.referenciaTecnica ? String(m.referenciaTecnica).trim() : '',
-    unidad: spec.unit,
-    valor: value,
-    umbral: threshold,
-    fecha: m.fecha
-  };
-}
 
 /**
  * Simple least-squares linear regression (y = a + bx) over comparable historical
@@ -104,13 +24,17 @@ export function assessSeries(measurements, today = limaDate(), config = {}) {
   const valid = measurements
     .flatMap(m => {
       try {
-        return [validateMeasurement(m, today)];
+        return [{ ...validateMeasurement(m, today), id: m.id, equipoId: m.equipoId }];
       } catch {
         return [];
       }
     })
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
+  const sameSeries = valid.every(m => String(m.equipoId ?? '') === String(valid[0].equipoId ?? '') && seriesKey(m) === seriesKey(valid[0]));
+  if (valid.length > 1 && !sameSeries) {
+    return { status: 'Tendencia no concluyente', count: 0, usedMeasurements: [], days: null, slope: null, intercept: null, r2: null, age: null };
+  }
   const distinct = [...new Map(valid.map(m => [m.fecha, m])).values()];
   const latest = distinct.at(-1);
   if (!latest) {
@@ -138,7 +62,7 @@ export function assessSeries(measurements, today = limaDate(), config = {}) {
 
   const slope = xy / xx;
   const intercept = my - slope * mx;
-  const r2 = yy === 0 ? 1 : Math.min(1, (xy ** 2) / (xx * yy));
+  const r2 = yy === 0 ? null : Math.min(1, (xy ** 2) / (xx * yy));
 
   // Only increasing positive trends with sufficient fit project toward an upper threshold.
   if (slope <= 0) {
@@ -172,8 +96,14 @@ export function predictiveAssessment(equipment, measurements, today = limaDate()
   if (equipment.estado === 'Retirado') return { status: 'No aplica (retirado)', series: [] };
   const groups = new Map();
   for (const m of (measurements || []).filter(row => sameId(row.equipoId, equipment.id))) {
-    const key = seriesKey(m);
-    groups.set(key, [...(groups.get(key) || []), m]);
+    try {
+      const valid = validateMeasurement(m, today);
+      const key = seriesKey(valid);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    } catch {
+      // Legacy invalid readings are excluded from the calculation.
+    }
   }
   const series = [...groups.entries()]
     .map(([key, rows]) => ({ key, ...assessSeries(rows, today, config) }))
@@ -181,14 +111,11 @@ export function predictiveAssessment(equipment, measurements, today = limaDate()
   return { status: series[0]?.status || 'Sin evaluación', series };
 }
 
-export function canRecordPredictiveMeasurement(equipment, user, maintenances = null, incidents = []) {
+export function canRecordPredictiveMeasurement(equipment, user, maintenances = [], incidents = []) {
   if (!equipment || equipment.estado === 'Retirado' || !user) return false;
   if (user.rol === 'administrador') return true;
   if (user.rol !== 'tecnico' || user.estado === 'Inactivo') return false;
-  if (Array.isArray(maintenances)) {
-    return maintenances.some(m => maintenanceForEquipment(m, equipment, incidents) && sameId(m.tecnicoId, user.id));
-  }
-  return true;
+  return maintenances.some(m => maintenanceForEquipment(m, equipment, incidents) && sameId(m.tecnicoId, user.id));
 }
 
 export function predictiveStatusBadge(status) {
@@ -214,7 +141,7 @@ export function evidenceText(s) {
     ...(m.referenciaTecnica ? [`Referencia técnica: ${m.referenciaTecnica}`] : []),
     `Último valor: ${m.valor} ${unit} (${m.fecha})`,
     `Umbral técnico: ${m.umbral} ${unit}`,
-    `Mediciones recientes: ${s.count}`,
+    `Mediciones recientes: ${s.count} (${s.usedMeasurements.map(m => `${m.fecha}: ${m.valor} ${unit}`).join(', ')})`,
     `Intercepto (a): ${s.intercept !== null && s.intercept !== undefined ? s.intercept.toFixed(2) : 'no estimable'}`,
     `Pendiente diaria (b): ${s.slope !== null && s.slope !== undefined ? s.slope.toFixed(3) : 'no estimable'}`,
     `R²: ${s.r2 !== null && s.r2 !== undefined ? s.r2.toFixed(2) : 'no estimable'}`,
@@ -223,4 +150,16 @@ export function evidenceText(s) {
     'Estimación orientativa de alcance de umbral; no representa una fecha exacta ni una probabilidad validada de falla.'
   ];
   return parts.join('; ');
+}
+
+export function assessmentForMeasurement(equipment, measurements, measurementId, today = limaDate()) {
+  const anchor = measurements.find(row => sameId(row.id, measurementId) && sameId(row.equipoId, equipment.id));
+  if (!anchor) throw new Error('La medición seleccionada no pertenece a este equipo.');
+  const key = seriesKey(validateMeasurement(anchor, today));
+  const assessment = predictiveAssessment(equipment, measurements, today);
+  const series = assessment.series.find(item => item.key === key);
+  if (!series || !['Umbral alcanzado', 'Intervención recomendada'].includes(series.status)) {
+    throw new Error('La serie ya no tiene una alerta predictiva vigente. Revise el historial del equipo.');
+  }
+  return { ...series, assessedOn: today, policy: { ...policy } };
 }

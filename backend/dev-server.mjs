@@ -5,16 +5,20 @@ import { Low } from 'lowdb';
 import { JSONFile } from 'lowdb/node';
 import { createApp } from 'json-server/lib/app.js';
 import { NormalizedAdapter } from 'json-server/lib/adapters/normalized-adapter.js';
+import { protectPredictiveRecords } from './predictive-routes.mjs';
 
 const file = resolve(process.argv[2] || 'src/data/db.json');
-const port = Number(process.argv[3] || 3001);
-const host = process.argv[4] || 'localhost';
+const port = Number(process.argv[3] || process.env.PORT || 3001);
+const host = process.argv[4] || (process.env.PORT ? '0.0.0.0' : 'localhost');
 const db = new Low(new NormalizedAdapter(new JSONFile(file)), {});
 await db.read();
 // Migrate existing development data without altering other collections.
-if (!Array.isArray(db.data.medicionesPredictivas)) {
+if (!Object.hasOwn(db.data, 'medicionesPredictivas')) {
   db.data.medicionesPredictivas = [];
   await db.write();
+}
+if (!Array.isArray(db.data.medicionesPredictivas)) {
+  throw new Error('medicionesPredictivas debe ser un arreglo. Revise el archivo de datos.');
 }
 // Add stable foreign keys for legacy records without replacing patrimonial codes.
 for (const incident of db.data.incidencias || []) {
@@ -26,4 +30,5 @@ for (const work of db.data.mantenimientos || []) {
 }
 
 const app = createApp(db, { logger: false });
+protectPredictiveRecords(app, db);
 app.listen(port, () => console.log(`API de desarrollo: http://${host}:${port}`), host);

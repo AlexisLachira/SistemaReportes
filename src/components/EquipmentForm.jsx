@@ -52,6 +52,10 @@ function EquipmentForm({ editId = null }) {
     if (!formData.laboratorio) newErrors.laboratorio = 'Seleccione';
     if (!formData.estado) newErrors.estado = 'Seleccione';
     if (!formData.fechaAdquisicion) newErrors.fechaAdquisicion = 'Obligatorio';
+    const frequency = Number(formData.frecuenciaPreventivoMeses ?? 6);
+    if (!Number.isInteger(frequency) || frequency < 1 || frequency > 60) {
+      newErrors.frecuenciaPreventivoMeses = 'Indique un número entero de 1 a 60 meses.';
+    }
     
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -71,7 +75,7 @@ function EquipmentForm({ editId = null }) {
         setMessage({ type: 'error', text: 'El código de inventario ya está registrado.' });
         return;
       }
-      const payload = { ...formData, codigoPatrimonial: codigo };
+      const payload = { ...formData, codigoPatrimonial: codigo, frecuenciaPreventivoMeses: Number(formData.frecuenciaPreventivoMeses ?? 6) };
       if (editId) {
         await updateEquipo(editId, payload);
         setMessage({ type: 'success', text: 'Equipo actualizado exitosamente' });
@@ -226,6 +230,7 @@ function EquipmentForm({ editId = null }) {
                 onChange={handleChange}
                 className="form-control"
               />
+              {errors.frecuenciaPreventivoMeses && <div className="text-danger small">{errors.frecuenciaPreventivoMeses}</div>}
             </div>
 
             <div className="col-12">

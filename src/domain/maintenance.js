@@ -1,16 +1,10 @@
+import { limaDate } from '../../backend/predictive-measurement.mjs';
+
+export { limaDate };
+
 export const sameId = (a, b) => a != null && b != null && String(a) === String(b);
 
 const DAY_MS = 86400000;
-
-export function limaDate(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Lima',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).formatToParts(date);
-  return ['year', 'month', 'day'].map(k => parts.find(p => p.type === k).value).join('-');
-}
 
 function normalizeDateString(value) {
   if (!value) return null;
@@ -39,7 +33,7 @@ export const userName = user => user?.nombre || [user?.nombres, user?.apellidos]
 
 export function addMonths(date, months) {
   const normalized = normalizeDateString(date);
-  if (!normalized) return null;
+  if (!normalized || !Number.isInteger(months) || months < 1 || months > 60) return null;
   const d = new Date(`${normalized}T00:00:00Z`);
   if (!Number.isFinite(d.getTime())) return null;
   const day = d.getUTCDate();
@@ -70,10 +64,12 @@ export function preventiveSchedule(equipment, maintenance, incidents = [], today
     .filter(m => maintenanceState(m) === 'Programado' && m.fechaProgramada)
     .sort((a, b) => a.fechaProgramada.localeCompare(b.fechaProgramada))[0];
   const last = own
-    .filter(m => m.fechaFin)
+    .filter(m => normalizeDateString(m.fechaFin))
     .sort((a, b) => new Date(b.fechaFin) - new Date(a.fechaFin))[0];
 
-  const frequencyMonths = Number(last?.frecuenciaMeses || equipment.frecuenciaPreventivoMeses || equipment.frecuenciaMeses) || 6;
+  const frequencyMonths = [last?.frecuenciaMeses, equipment.frecuenciaPreventivoMeses, equipment.frecuenciaMeses]
+    .map(Number)
+    .find(months => Number.isInteger(months) && months >= 1 && months <= 60) ?? 6;
   const baseDate = last?.fechaFin || equipment.fechaAdquisicion;
   const due = addMonths(baseDate, frequencyMonths);
   const normalizedToday = normalizeDateString(today) || limaDate();

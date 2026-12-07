@@ -5,11 +5,9 @@ import {
   indicators,
   limaDate,
   validateMeasurement,
-  seriesKey,
   predictiveAssessment,
   canRecordPredictiveMeasurement,
-  predictiveStatusBadge,
-  evidenceText
+  predictiveStatusBadge
 } from '../domain/predictive';
 import { sameId, userName, equipmentCanBeScheduled } from '../domain/maintenance';
 
@@ -61,18 +59,8 @@ export default function PredictiveAssessment({ equipment, user, incidents, maint
       if (!canWrite) throw new Error('No tiene autorización para registrar mediciones de este equipo.');
       if (!form.referenciaTecnica.trim()) throw new Error('Indique la referencia técnica que justifica el umbral.');
       const data = validateMeasurement({ ...form, unidad: selectedSpec.unit });
-      const current = (await getMediciones()).filter(m => sameId(m.equipoId, equipment.id));
-      if (current.some(m => seriesKey(m) === seriesKey(data) && m.fecha === data.fecha)) {
-        throw new Error('Ya existe una medición de esa serie para la fecha indicada.');
-      }
-      const saved = await createMedicion({
-        ...data,
-        equipoId: equipment.id,
-        registradoPor: userName(user),
-        usuarioId: user.id,
-        creadoEn: new Date().toISOString()
-      });
-      setRows([...current, saved]);
+      const saved = await createMedicion({ ...data, equipoId: equipment.id, usuarioId: user.id });
+      setRows(prev => [...prev, saved]);
       setForm(prev => ({ ...prev, valor: '', fecha: limaDate() }));
       setNotice('Medición predictiva registrada correctamente.');
     } catch (err) {
@@ -241,13 +229,13 @@ export default function PredictiveAssessment({ equipment, user, incidents, maint
                 </div>
                 {user?.rol === 'administrador' &&
                   ['Umbral alcanzado', 'Intervención recomendada'].includes(s.status) &&
-                  equipmentCanBeScheduled(equipment, incidents) && (
+                  s.latest?.id && equipmentCanBeScheduled(equipment, incidents) && (
                     <Link
                       className="btn btn-sm btn-outline-primary"
                       to={`/mantenimientos?${new URLSearchParams({
                         equipoId: String(equipment.id),
                         tipo: 'Predictivo',
-                        evidencia: evidenceText(s)
+                        medicion: s.latest.id
                       }).toString()}`}
                     >
                       Programar predictivo
@@ -266,7 +254,7 @@ export default function PredictiveAssessment({ equipment, user, incidents, maint
                   {s.intercept !== null && <span className="text-muted"> (a = {s.intercept.toFixed(2)})</span>}
                 </div>
                 <div className="col-sm-6 col-lg-3">
-                  <span className="text-muted d-block">Ajuste R² / Mediciones (90d)</span>
+                  <span className="text-muted d-block">Ajuste R² / Mediciones recientes</span>
                   <strong>{s.r2 !== null ? s.r2.toFixed(2) : 'No estimable'}</strong> · {s.count} reg.
                 </div>
                 <div className="col-sm-6 col-lg-3">

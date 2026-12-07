@@ -1,5 +1,5 @@
 import { sameId, preventiveSchedule, maintenanceState, equipmentCanBeScheduled } from '../domain/maintenance';
-import { predictiveAssessment, predictiveStatusBadge, evidenceText } from '../domain/predictive';
+import { predictiveAssessment, predictiveStatusBadge } from '../domain/predictive';
 import { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { getIncidents, getEquipos, getMantenimientos, getTecnicos, getHistorial, getMediciones } from '../services/api';
@@ -28,13 +28,13 @@ function Dashboard() {
         
         let tecsData = [];
         let histData = [];
-        let medsData = [];
+        let medsData = null;
         if (user.rol === 'administrador') {
           tecsData = await getTecnicos();
           histData = await getHistorial();
         }
         if (user.rol !== 'alumno') {
-          try { medsData = await getMediciones(); } catch { medsData = []; }
+          try { medsData = await getMediciones(); } catch { medsData = null; }
         }
 
         let dataRole = incidenciasData;
@@ -116,7 +116,7 @@ function Dashboard() {
     ? equipos.map(eq => ({
         eq,
         preventivo: preventiveSchedule(eq, mantenimientos, incidencias),
-        predictivo: predictiveAssessment(eq, mediciones)
+        predictivo: mediciones === null ? { status: 'No disponible', series: [] } : predictiveAssessment(eq, mediciones)
       }))
     : [];
   const prevVencidos = resumenEquipos.filter(x => x.preventivo.complianceLabel === 'Preventivo vencido');
@@ -318,12 +318,12 @@ function Dashboard() {
               <div className="d-flex gap-2">
                 <span className="badge bg-warning text-dark">Prev. vencidos: {prevVencidos.length}</span>
                 <span className="badge bg-info text-dark">Prev. próximos: {prevProximos.length}</span>
-                <span className="badge bg-danger">Alertas predictivas: {alertasPredictivas.length}</span>
+                <span className="badge bg-danger">Alertas predictivas: {mediciones === null ? 'No disponible' : alertasPredictivas.length}</span>
               </div>
             </div>
             <div className="card-body">
               {alertasPredictivas.length === 0 && prevVencidos.length === 0 ? (
-                <p className="text-muted small mb-0">No se registran alertas predictivas ni mantenimientos preventivos vencidos.</p>
+                <p className="text-muted small mb-0">{mediciones === null ? 'No se pudo consultar la evaluación predictiva. No hay preventivos vencidos.' : 'No se registran alertas predictivas ni mantenimientos preventivos vencidos.'}</p>
               ) : (
                 <div className="table-responsive">
                   <table className="table table-sm align-middle mb-0">
@@ -352,12 +352,12 @@ function Dashboard() {
                               <Link to={`/equipo/${encodeURIComponent(eq.codigoPatrimonial)}/historial`} className="btn btn-sm btn-outline-info me-2">
                                 Historial
                               </Link>
-                              {alertSeries && equipmentCanBeScheduled(eq, incidencias) && (
+                              {alertSeries?.latest?.id && equipmentCanBeScheduled(eq, incidencias) && (
                                 <Link
                                   to={`/mantenimientos?${new URLSearchParams({
                                     equipoId: String(eq.id),
                                     tipo: 'Predictivo',
-                                    evidencia: evidenceText(alertSeries)
+                                    medicion: alertSeries.latest.id
                                   }).toString()}`}
                                   className="btn btn-sm btn-outline-primary"
                                 >

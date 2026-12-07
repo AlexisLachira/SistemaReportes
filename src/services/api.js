@@ -250,6 +250,9 @@ export const getMediciones = async () => {
 };
 export const createMedicion = async data => {
   const response = await fetch(MEDICIONES_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  if (!response.ok) throw new Error('No se pudo guardar la medición.');
+  if (!response.ok) {
+    const details = await response.json().catch(() => null);
+    throw new Error(details?.error || 'No se pudo guardar la medición.');
+  }
   return response.json();
 };

@@ -1,3 +1,4 @@
+import { assessmentForMeasurement, evidenceText } from '../domain/predictive.js';
 import * as api from './api.js';
 import { sameId, maintenanceForEquipment, incidentForEquipment, userName, equipmentCanBeScheduled, canExecuteMaintenance } from '../domain/maintenance.js';
 
@@ -84,8 +85,23 @@ export async function scheduleMaintenance(form, user) {
   if (eq.estado === 'Retirado' || !tech || !form.fechaProgramada || !form.actividades?.trim()) throw new Error('Seleccione equipo vigente, técnico activo, fecha y actividades.');
   if (!['Preventivo','Predictivo'].includes(form.tipoMantenimiento)) throw new Error('Tipo inválido.');
   if (form.tipoMantenimiento === 'Preventivo' && (!Number.isInteger(Number(form.frecuenciaMeses || 6)) || Number(form.frecuenciaMeses || 6) < 1 || Number(form.frecuenciaMeses || 6) > 60)) throw new Error('La frecuencia debe ser de 1 a 60 meses.');
-  if (form.tipoMantenimiento === 'Predictivo' && !form.evidenciaCondicion?.trim()) throw new Error('El predictivo requiere evidencia de condición.');
-  return api.createMantenimiento({ ...form, frecuenciaMeses: form.tipoMantenimiento === 'Preventivo' ? Number(form.frecuenciaMeses || 6) : null, equipoId: eq.id, codigoEquipo: eq.codigoPatrimonial, tecnicoId: tech.id, incidenciaId: null, estado: 'Programado', fechaInicio: null, fechaFin: null, resultado: '' });
+  const { medicionId, ...schedule } = form;
+  let evidenciaPredictiva;
+  if (form.tipoMantenimiento === 'Predictivo') {
+    if (medicionId) {
+      evidenciaPredictiva = assessmentForMeasurement(eq, await api.getMediciones(), medicionId);
+      schedule.evidenciaCondicion = evidenceText(evidenciaPredictiva);
+    } else if (!form.evidenciaCondicion?.trim()) {
+      throw new Error('El predictivo requiere evidencia de condición.');
+    }
+  }
+  return api.createMantenimiento({
+    ...schedule,
+    ...evidenciaPredictiva && { evidenciaPredictiva },
+    frecuenciaMeses: form.tipoMantenimiento === 'Preventivo' ? Number(form.frecuenciaMeses || 6) : null,
+    equipoId: eq.id, codigoEquipo: eq.codigoPatrimonial, tecnicoId: tech.id, incidenciaId: null,
+    estado: 'Programado', fechaInicio: null, fechaFin: null, resultado: ''
+  });
 }
 export async function advanceScheduled(id, result, user) {
   const mant = await currentMaintenance(id);

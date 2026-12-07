@@ -65,6 +65,7 @@ test('tendencias decrecientes, constantes y no concluyentes', () => {
   const constant = series.map(x => ({ ...x, valor: 60 }));
   const cst = assessSeries(constant, today);
   assert.equal(cst.slope, 0);
+  assert.equal(cst.r2, null);
   assert.equal(cst.status, 'Sin alerta inmediata');
 
   // No concluyente (R² < 0.5)
@@ -107,6 +108,7 @@ test('separación de series por equipo, componente, indicador, protocolo y umbra
     { ...series[2], equipoId: '2' }
   ];
   const result = predictiveAssessment({ id: 1, estado: 'Disponible' }, rows, today);
+  assert.equal(assessSeries([...series.slice(0, 2), { ...series[2], componente: 'CPU secundaria' }], today).days, null);
   assert.equal(result.series.length, 5);
   assert.equal(result.status, 'Datos insuficientes');
 });
@@ -146,6 +148,7 @@ test('permisos de usuarios para registro de mediciones predictivas', () => {
   assert.equal(canRecordPredictiveMeasurement(retired, admin, mants), false);
   assert.equal(canRecordPredictiveMeasurement(eq, student, mants), false);
   assert.equal(canRecordPredictiveMeasurement(eq, tech, mants), true);
+  assert.equal(canRecordPredictiveMeasurement(eq, tech), false);
   assert.equal(canRecordPredictiveMeasurement(eq, otherTech, mants), false);
   assert.equal(canRecordPredictiveMeasurement(eq, inactiveTech, mants), false);
 });
@@ -189,8 +192,18 @@ test('cálculo preventivo, vencidos, programación posterior y compatibilidad co
 
 test('persistencia de medicionesPredictivas, migración no destructiva e integridad en JSON Server', async () => {
   const original = await readFile('src/data/db.json', 'utf8');
-  const fixture = JSON.parse(original);
-  delete fixture.medicionesPredictivas;
+  // Isolated fictional fixture deliberately omitting medicionesPredictivas.
+  const fixture = {
+    usuarios: [
+      { id: 'fixture-admin', nombre: 'Administrador ficticio', rol: 'administrador' },
+      { id: 'fixture-alumno', nombre: 'Alumno ficticio', rol: 'alumno' }
+    ],
+    tecnicos: [{ id: 'fixture-tec', nombre: 'Técnico ficticio', rol: 'tecnico', estado: 'Activo' }],
+    equipos: [{ id: 'fixture-equipo', codigoPatrimonial: 'FICTICIO-001', estado: 'Disponible' }],
+    incidencias: [],
+    mantenimientos: [],
+    historialIncidencias: []
+  };
   const legacyCount = fixture.equipos.length;
 
   const dir = await mkdtemp(join(tmpdir(), 'unp-pred-'));
@@ -202,13 +215,18 @@ test('persistencia de medicionesPredictivas, migración no destructiva e integri
   const port = socket.address().port;
   await new Promise(r => socket.close(r));
   globalThis.__API_URL__ = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [resolve('backend/dev-server.mjs'), db, String(port), '127.0.0.1'], { stdio: 'pipe', windowsHide: true });
+  const server = spawn(process.execPath, ['dev-server.mjs', db], {
+    cwd: resolve('backend'),
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
+    stdio: 'pipe',
+    windowsHide: true
+  });
 
   try {
     let ready = false;
     for (let i = 0; i < 100; i++) {
       try { ready = (await fetch(`${globalThis.__API_URL__}/medicionesPredictivas`)).ok; } catch {}
-      if (ready) break;
+      if (ready || server.exitCode !== null) break;
       await new Promise(r => setTimeout(r, 100));
     }
     assert.ok(ready);
@@ -230,28 +248,55 @@ test('persistencia de medicionesPredictivas, migración no destructiva e integri
     const admin = fixture.usuarios.find(u => u.rol === 'administrador');
     const tech = fixture.tecnicos.find(t => t.estado === 'Activo');
 
-    const saved = await api.createMedicion({
-      ...validateMeasurement(m('2026-12-01', 78), today),
+    const date = daysAgo => {
+      const now = Date.parse(limaDate() + 'T00:00:00Z');
+      return new Date(now - daysAgo * 86400000).toISOString().slice(0, 10);
+    };
+    const measurement = {
+      ...m(date(20), 60),
       equipoId: newEq.id,
-      registradoPor: admin.nombre,
+      registradoPor: 'Nombre que no debe aceptarse',
       usuarioId: admin.id
-    });
-    assert.ok(saved.id);
-    const list = await api.getMediciones();
-    assert.ok(list.some(r => String(r.id) === String(saved.id) && String(r.equipoId) === String(newEq.id)));
+    };
+    const student = fixture.usuarios.find(u => u.rol === 'alumno');
+    await assert.rejects(api.createMedicion({ ...measurement, equipoId: 'inexistente' }), /Equipo no encontrado/);
+    await assert.rejects(api.createMedicion({ ...measurement, usuarioId: student.id }), /autorización/);
+    await assert.rejects(api.createMedicion({ ...measurement, usuarioId: tech.id }), /autorización/);
+    await assert.rejects(api.createMedicion({ ...measurement, referenciaTecnica: '' }), /referencia técnica/);
+    await assert.rejects(api.createMedicion({ ...measurement, valor: true }), /rango/);
 
-    // No se puede eliminar un equipo con mediciones registradas
+    const concurrent = await Promise.allSettled([api.createMedicion(measurement), api.createMedicion(measurement)]);
+    assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
+    assert.match(concurrent.find(result => result.status === 'rejected').reason.message, /Ya existe/);
+    const saved = concurrent.find(result => result.status === 'fulfilled').value;
+    assert.equal(saved.registradoPor, admin.nombre);
+    await api.createMedicion({ ...measurement, fecha: date(10), valor: 70 });
+    const latest = await api.createMedicion({ ...measurement, fecha: date(0), valor: 80 });
+
+    const disk = JSON.parse(await readFile(db, 'utf8'));
+    assert.deepEqual(disk.medicionesPredictivas.map(row => row.valor), [60, 70, 80]);
+    assert.deepEqual(disk.usuarios, fixture.usuarios);
+    assert.deepEqual(disk.tecnicos, fixture.tecnicos);
     await assert.rejects(api.deleteEquipo(newEq.id), /mediciones predictivas/);
+    const deleted = await fetch(globalThis.__API_URL__ + '/equipos/' + newEq.id, { method: 'DELETE' });
+    assert.equal(deleted.status, 409);
 
-    // Se puede programar mantenimiento predictivo con evidencia matemática sin cambiar estado operativo
-    const mant = await flow.scheduleMaintenance({
+    const plan = {
       equipoId: newEq.id,
       tecnicoId: tech.id,
       tipoMantenimiento: 'Predictivo',
-      fechaProgramada: '2026-12-10',
-      actividades: 'Limpieza de disipador y cambio de pasta térmica',
-      evidenciaCondicion: evidenceText(assessSeries(series, today))
-    }, admin);
+      fechaProgramada: limaDate(),
+      actividades: 'Inspección del sistema de refrigeración',
+      evidenciaCondicion: 'Texto que debe sustituirse por el cálculo',
+      medicionId: latest.id
+    };
+    await assert.rejects(flow.scheduleMaintenance({ ...plan, equipoId: equipos[0].id }, admin), /no pertenece a este equipo/);
+    const mant = await flow.scheduleMaintenance(plan, admin);
+    assert.equal(mant.evidenciaPredictiva.days, 5);
+    assert.equal(mant.evidenciaPredictiva.r2, 1);
+    assert.deepEqual(mant.evidenciaPredictiva.usedMeasurements.map(row => row.valor), [60, 70, 80]);
+    assert.match(mant.evidenciaCondicion, /Intervención recomendada/);
+    await api.createMedicion({ ...measurement, usuarioId: tech.id, componente: 'CPU secundaria' });
     assert.equal(mant.tipoMantenimiento, 'Predictivo');
     assert.equal((await api.getEquipoById(newEq.id)).estado, 'Disponible');
     assert.equal(await readFile('src/data/db.json', 'utf8'), original, 'La base real no debe cambiar');

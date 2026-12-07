@@ -1,10 +1,11 @@
 import { maintenanceState } from '../domain/maintenance';
 import ScheduledMaintenances from '../components/ScheduledMaintenances';
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { getMantenimientos, getIncidents, getTecnicos } from '../services/api';
 
 function MaintenanceManagement() {
+  const { search } = useLocation();
   const [mantenimientos, setMantenimientos] = useState([]);
   const [incidencias, setIncidencias] = useState({});
   const [tecnicos, setTecnicos] = useState({});
@@ -74,7 +75,7 @@ function MaintenanceManagement() {
         <p className="text-muted">Vista global de todos los mantenimientos asignados a los técnicos</p>
       </div>
 
-      <ScheduledMaintenances />
+      <ScheduledMaintenances key={search} />
       <h2 className="h5 mt-4">Atenciones vinculadas a incidencias</h2>
       <div className="card border-0 shadow-sm">
         <div className="card-body p-0">

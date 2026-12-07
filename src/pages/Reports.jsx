@@ -36,8 +36,8 @@ function Reports() {
         const [inc, eq, mants, tecs] = await Promise.all([
           getIncidents(), getEquipos(), getMantenimientos(), getTecnicos()
         ]);
-        let meds = [];
-        try { meds = await getMediciones(); } catch { meds = []; }
+        let meds = null;
+        try { meds = await getMediciones(); } catch { meds = null; }
         setIncidencias(inc);
         setEquipos(eq);
         setMantenimientos(mants);
@@ -189,7 +189,7 @@ function Reports() {
       const mantsDelEquipo = mantenimientos.filter(m => maintenanceForEquipment(m, eq, incidencias));
       const lastMant = mantsDelEquipo.filter(completedMaintenance).sort((a,b) => new Date(b.fechaFin || 0) - new Date(a.fechaFin || 0))[0];
       const prev = preventiveSchedule(eq, mantenimientos, incidencias);
-      const pred = predictiveAssessment(eq, mediciones);
+      const pred = mediciones === null ? { status: 'No disponible' } : predictiveAssessment(eq, mediciones);
 
       return {
         Código: eq.codigoPatrimonial,
@@ -323,7 +323,7 @@ function Reports() {
 
     // Tabla de indicadores
     const prevVencidosCount = equipos.filter(eq => preventiveSchedule(eq, mantenimientos, incidencias).complianceLabel === 'Preventivo vencido').length;
-    const alertasPredCount = equipos.filter(eq => ['Umbral alcanzado', 'Intervención recomendada'].includes(predictiveAssessment(eq, mediciones).status)).length;
+    const alertasPredCount = mediciones === null ? 'No disponible' : equipos.filter(eq => ['Umbral alcanzado', 'Intervención recomendada'].includes(predictiveAssessment(eq, mediciones).status)).length;
     doc.setFont("helvetica", "bold");
     doc.text("2. Indicadores Principales", 14, 75);
     autoTable(doc, {
