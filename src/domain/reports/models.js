@@ -252,9 +252,12 @@ export function buildReport(data, reportId, range, filters = {}, metadata = {}) 
   if (!data.auditAvailable && ['incidencias', 'gerencial'].includes(reportId)) {
     report.notes.push('El historial de incidencias no está disponible. Solo se incluyen resoluciones respaldadas por correctivos finalizados.');
   }
+  const title = reportId === 'gerencial' ? 'Informe gerencial de mantenimiento' : 'Reporte de ' + reports[reportId].name.toLocaleLowerCase('es');
+  if (metadata.demo) report.notes.unshift('Datos ficticios de demostración. Fecha de referencia ' + data.today + '.');
   return {
-    ...report, id: reportId, title: reportId === 'gerencial' ? 'Informe gerencial de mantenimiento' : 'Reporte de ' + reports[reportId].name.toLocaleLowerCase('es'),
+    ...report, id: reportId, title: title + (metadata.demo ? ' · Demostración' : ''),
     period: periodLabel(range), applied, generatedAt: generatedFormat.format(metadata.now || new Date()),
-    responsible: metadata.responsible || 'Administrador', file: 'UNP_' + reportId + '_' + (range.end || data.today),
+    responsible: metadata.responsible || 'Administrador',
+    file: 'UNP_' + (metadata.demo ? 'DEMO_' : '') + reportId + '_' + (range.end || data.today),
   };
 }

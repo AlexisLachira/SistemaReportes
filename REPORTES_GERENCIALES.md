@@ -4,6 +4,8 @@ El administrador accede desde **Reportes**. El módulo reúne seis vistas de con
 
 ## Uso y filtros
 
+En Vercel, **Ver datos de demostración** abre los seis reportes con registros ficticios de un archivo separado. La fecha de referencia fija mantiene visibles los ejemplos de comparación y evaluación predictiva. Las descargas incluyen la marca **Demostración**. Puedes volver a la fuente habitual con **Ver datos del sistema**. Cada fuente conserva sus filtros durante la sesión en el módulo.
+
 1. Selecciona el reporte y el periodo. La vista comienza en **Todo el historial**. Al cambiar de reporte, el periodo se conserva y cada vista recupera sus propios filtros.
 2. Ajusta laboratorio, tipo de equipo y código patrimonial. El código se compara como texto y admite una búsqueda parcial, incluidos ceros iniciales.
 3. Completa los filtros adicionales según la vista. En Incidencias también puedes buscar por ID, código, tipo de equipo, laboratorio, estado, prioridad o descripción. La búsqueda modifica la tabla, los indicadores, los gráficos y las descargas.
