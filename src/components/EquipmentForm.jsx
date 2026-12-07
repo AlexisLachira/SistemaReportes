@@ -14,6 +14,7 @@ function EquipmentForm({ editId = null }) {
     laboratorio: '',
     estado: 'Disponible',
     fechaAdquisicion: new Date().toISOString().split('T')[0],
+    frecuenciaPreventivoMeses: 6,
     observaciones: '',
   });
 
@@ -211,6 +212,20 @@ function EquipmentForm({ editId = null }) {
                 className={`form-control ${errors.fechaAdquisicion ? 'is-invalid' : ''}`}
               />
               {errors.fechaAdquisicion && <div className="invalid-feedback">{errors.fechaAdquisicion}</div>}
+            </div>
+
+            <div className="col-md-6">
+              <label className="form-label fw-semibold">Frecuencia Preventiva (meses)</label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                step="1"
+                name="frecuenciaPreventivoMeses"
+                value={formData.frecuenciaPreventivoMeses ?? 6}
+                onChange={handleChange}
+                className="form-control"
+              />
             </div>
 
             <div className="col-12">

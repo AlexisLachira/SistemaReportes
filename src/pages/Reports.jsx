@@ -1,6 +1,7 @@
-import { maintenanceForEquipment, completedMaintenance, incidentForEquipment, sameId } from '../domain/maintenance';
+import { maintenanceForEquipment, completedMaintenance, incidentForEquipment, sameId, preventiveSchedule } from '../domain/maintenance';
+import { predictiveAssessment } from '../domain/predictive';
 import { useState, useEffect, useContext, useMemo } from 'react';
-import { getIncidents, getEquipos, getMantenimientos, getTecnicos } from '../services/api';
+import { getIncidents, getEquipos, getMantenimientos, getTecnicos, getMediciones } from '../services/api';
 import { AuthContext } from '../auth/AuthContext';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -16,6 +17,7 @@ function Reports() {
   const [equipos, setEquipos] = useState([]);
   const [mantenimientos, setMantenimientos] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
+  const [mediciones, setMediciones] = useState([]);
 
   // Filtros Incidencias
   const [filters, setFilters] = useState({
@@ -34,10 +36,13 @@ function Reports() {
         const [inc, eq, mants, tecs] = await Promise.all([
           getIncidents(), getEquipos(), getMantenimientos(), getTecnicos()
         ]);
+        let meds = [];
+        try { meds = await getMediciones(); } catch { meds = []; }
         setIncidencias(inc);
         setEquipos(eq);
         setMantenimientos(mants);
         setTecnicos(tecs);
+        setMediciones(meds);
       } catch (error) {
         console.error('Error cargando datos para reportes:', error);
       } finally {
@@ -182,8 +187,9 @@ function Reports() {
     return equipos.map(eq => {
       const incsDelEquipo = incidencias.filter(i => incidentForEquipment(i, eq));
       const mantsDelEquipo = mantenimientos.filter(m => maintenanceForEquipment(m, eq, incidencias));
-      
       const lastMant = mantsDelEquipo.filter(completedMaintenance).sort((a,b) => new Date(b.fechaFin || 0) - new Date(a.fechaFin || 0))[0];
+      const prev = preventiveSchedule(eq, mantenimientos, incidencias);
+      const pred = predictiveAssessment(eq, mediciones);
 
       return {
         Código: eq.codigoPatrimonial,
@@ -192,12 +198,15 @@ function Reports() {
         Modelo: eq.modelo,
         Laboratorio: eq.laboratorio,
         Estado: eq.estado,
+        'Cumpl. Preventivo': prev.complianceLabel,
+        'F. Límite Prev.': prev.due || 'N/A',
+        'Eval. Predictiva': pred.status,
         'N° Incidencias': incsDelEquipo.length,
         'N° Mantenimientos': mantsDelEquipo.length,
         'Último Mantenimiento': lastMant?.fechaFin || 'Ninguno'
       };
     });
-  }, [equipos, incidencias, mantenimientos]);
+  }, [equipos, incidencias, mantenimientos, mediciones]);
 
   const handleExportEquiposPDF = () => {
     const doc = new jsPDF('landscape');
@@ -205,10 +214,10 @@ function Reports() {
     const body = equiposData.map(e => Object.values(e));
     autoTable(doc, {
       startY: 42,
-      head: [['Código Patrimonial', 'Tipo', 'Marca', 'Modelo', 'Laboratorio', 'Estado', 'Incidencias', 'Mantenimientos', 'Ultimo mantenimiento']],
+      head: [['Código Patrimonial', 'Tipo', 'Marca', 'Modelo', 'Laboratorio', 'Estado', 'Cumpl. Preventivo', 'F. Límite Prev.', 'Eval. Predictiva', 'Incidencias', 'Mantenimientos', 'Último mantenimiento']],
       body: body,
       theme: 'grid',
-      styles: { fontSize: 9 }
+      styles: { fontSize: 7.5 }
     });
     addPdfPagination(doc);
     doc.save('Reporte_Equipos.pdf');
@@ -313,6 +322,8 @@ function Reports() {
     doc.text(`con ${equipos.filter(e => e.estado !== 'Disponible').length} actualmente dañados, retirados o en mantenimiento.`, 14, 62);
 
     // Tabla de indicadores
+    const prevVencidosCount = equipos.filter(eq => preventiveSchedule(eq, mantenimientos, incidencias).complianceLabel === 'Preventivo vencido').length;
+    const alertasPredCount = equipos.filter(eq => ['Umbral alcanzado', 'Intervención recomendada'].includes(predictiveAssessment(eq, mediciones).status)).length;
     doc.setFont("helvetica", "bold");
     doc.text("2. Indicadores Principales", 14, 75);
     autoTable(doc, {
@@ -321,6 +332,8 @@ function Reports() {
       body: [
         ['Total de Equipos', equipos.length],
         ['Equipos Operativos', equipos.filter(e => e.estado === 'Disponible').length],
+        ['Preventivos Vencidos', prevVencidosCount],
+        ['Alertas Predictivas Activas', alertasPredCount],
         ['Total de Incidencias', incidencias.length],
         ['Incidencias Pendientes / En Proceso', incidencias.length - resueltas.length],
         ['Técnicos Activos', tecnicos.length],

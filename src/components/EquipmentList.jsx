@@ -1,9 +1,8 @@
-import { predictiveAssessment } from '../domain/predictive';
-import { getMediciones } from '../services/api';
+import { predictiveAssessment, predictiveStatusBadge } from '../domain/predictive';
+import { getMediciones, getEquipos, deleteEquipo, getIncidents, getMantenimientos } from '../services/api';
 import { preventiveSchedule, equipmentCanBeScheduled } from '../domain/maintenance';
 import { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { getEquipos, deleteEquipo, getIncidents, getMantenimientos } from '../services/api';
 import { AuthContext } from '../auth/AuthContext';
 
 function EquipmentList() {
@@ -20,6 +19,7 @@ function EquipmentList() {
   const [filtroTipo, setFiltroTipo] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
   const [filtroSeguimiento, setFiltroSeguimiento] = useState('');
+  const [filtroPredictivo, setFiltroPredictivo] = useState('');
 
   const cargarDatos = async () => {
     setLoading(true);
@@ -116,7 +116,8 @@ function EquipmentList() {
       (filtroLab === '' || e.laboratorio === filtroLab) &&
       (filtroTipo === '' || e.tipoEquipo === filtroTipo) &&
       (filtroEstado === '' || e.estado === filtroEstado) &&
-      (!filtroSeguimiento || e.seguimiento.label === filtroSeguimiento || e.seguimiento.complianceLabel === filtroSeguimiento) // Changed to use e.estado (operational)
+      (!filtroSeguimiento || e.seguimiento.label === filtroSeguimiento || e.seguimiento.complianceLabel === filtroSeguimiento) &&
+      (!filtroPredictivo || e.predictivo === filtroPredictivo)
     );
   });
 
@@ -158,7 +159,24 @@ function EquipmentList() {
           </div>
         </div>
 
-        <label className="form-label small">Seguimiento preventivo<select className="form-select form-select-sm mb-3" value={filtroSeguimiento} onChange={e => setFiltroSeguimiento(e.target.value)}><option value="">Todos</option>{['Preventivo vencido', 'Preventivo próximo', 'Preventivo programado', 'Preventivo en proceso', 'Preventivo al día', 'Sin programación', 'No aplica (retirado)'].map(s => <option key={s}>{s}</option>)}</select></label>
+        <div className="row g-2 mb-3">
+          <div className="col-12 col-md-4">
+            <label className="form-label small w-100">Seguimiento preventivo
+              <select className="form-select form-select-sm" value={filtroSeguimiento} onChange={e => setFiltroSeguimiento(e.target.value)}>
+                <option value="">Todos</option>
+                {['Preventivo vencido', 'Preventivo próximo', 'Preventivo programado', 'Preventivo en proceso', 'Preventivo al día', 'Sin programación', 'No aplica (retirado)'].map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="col-12 col-md-4">
+            <label className="form-label small w-100">Evaluación predictiva
+              <select className="form-select form-select-sm" value={filtroPredictivo} onChange={e => setFiltroPredictivo(e.target.value)}>
+                <option value="">Todas</option>
+                {['Umbral alcanzado', 'Intervención recomendada', 'Medición desactualizada', 'Datos insuficientes', 'Tendencia no concluyente', 'Sin alerta inmediata', 'Sin evaluación', 'No aplica (retirado)', 'No disponible'].map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
+          </div>
+        </div>
         {loading ? (
           <div className="text-center py-4">
             <div className="spinner-border text-primary" role="status">
@@ -210,10 +228,18 @@ function EquipmentList() {
                         <span className={`badge ${getMantenimientoBadge(equipo.seguimiento.complianceLabel)}`}>
                           {equipo.seguimiento.complianceLabel}
                         </span>
-                        <small className="d-block text-muted">{equipo.seguimiento.due ? `Fecha límite: ${equipo.seguimiento.due}` : 'Sin fecha límite'}</small>
-                        {equipo.seguimiento.scheduled && <small className="d-block">{equipo.seguimiento.label} · Cita: {equipo.seguimiento.scheduled}</small>}
+                        <small className="d-block text-muted">
+                          {equipo.seguimiento.due
+                            ? `Límite: ${equipo.seguimiento.due} (${equipo.seguimiento.dueDays < 0 ? `${Math.abs(equipo.seguimiento.dueDays)}d vencido` : `${equipo.seguimiento.dueDays}d restantes`})`
+                            : 'Sin fecha límite'}
+                        </small>
+                        {equipo.seguimiento.scheduled && (
+                          <small className="d-block">
+                            {equipo.seguimiento.label} · Cita: {equipo.seguimiento.scheduled}
+                          </small>
+                        )}
                       </td>
-                      <td><span className="badge bg-secondary">{equipo.predictivo}</span></td>
+                      <td><span className={`badge ${predictiveStatusBadge(equipo.predictivo)}`}>{equipo.predictivo}</span></td>
                       <td><small>{new Date().getFullYear() - new Date(equipo.fechaAdquisicion).getFullYear() >= 5 ? 'Evaluar reemplazo' : incidencias.filter(i => String(i.equipoId) === String(equipo.id) || i.codigoEquipo === equipo.codigoPatrimonial).length >= 3 ? 'Revisar fallas recurrentes' : 'Sin recomendación'}</small></td>
                       <td className="text-end">
                         <Link to={`/equipo/${equipo.codigoPatrimonial}/historial`} className="btn btn-sm btn-outline-info me-2" title="Ver Historial">

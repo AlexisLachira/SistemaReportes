@@ -1,5 +1,5 @@
 import PredictiveAssessment from '../components/PredictiveAssessment';
-import { maintenanceForEquipment, incidentForEquipment, sameId, maintenanceState } from '../domain/maintenance';
+import { maintenanceForEquipment, incidentForEquipment, sameId, maintenanceState, preventiveSchedule } from '../domain/maintenance';
 import { useState, useEffect, useContext } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { AuthContext } from '../auth/AuthContext';
@@ -124,6 +124,7 @@ function EquipmentHistory() {
   const ultimaReparacion = cerrados.length > 0 
     ? cerrados.sort((a, b) => new Date(b.fechaFin) - new Date(a.fechaFin))[0].fechaFin 
     : 'Ninguna';
+  const seguimientoPreventivo = preventiveSchedule(equipo, mantenimientos, incidencias);
 
   // Combinación para la tabla
   let tablaData = mantenimientos.map(mant => {
@@ -176,7 +177,7 @@ function EquipmentHistory() {
         </div>
       </div>
 
-      {user.rol !== 'alumno' && <PredictiveAssessment key={equipo.id} equipment={equipo} user={user} incidents={incidencias} />}
+      {user.rol !== 'alumno' && <PredictiveAssessment key={equipo.id} equipment={equipo} user={user} incidents={incidencias} maintenances={mantenimientos} />}
       <div className="row g-4 mb-4">
         {/* Info General */}
         <div className="col-12 col-lg-4">
@@ -192,9 +193,24 @@ function EquipmentHistory() {
                 <li className="mb-2"><span className="fw-bold text-muted">Marca/Modelo:</span> {equipo.marca} {equipo.modelo}</li>
                 <li className="mb-2"><span className="fw-bold text-muted">Laboratorio:</span> {equipo.laboratorio}</li>
                 <li className="mb-2">
-                  <span className="fw-bold text-muted">Estado Actual:</span> 
+                  <span className="fw-bold text-muted">Estado Operativo:</span> 
                   <span className={`badge bg-${equipo.estado === 'Disponible' ? 'success' : 'danger'} ms-2`}>{equipo.estado}</span>
                 </li>
+                <li className="mb-2">
+                  <span className="fw-bold text-muted">Cumplimiento Preventivo:</span>
+                  <span className="badge bg-secondary ms-2">{seguimientoPreventivo.complianceLabel}</span>
+                </li>
+                <li className="mb-2">
+                  <span className="fw-bold text-muted">Fecha Límite Preventivo:</span>{' '}
+                  {seguimientoPreventivo.due
+                    ? `${seguimientoPreventivo.due} (${seguimientoPreventivo.dueDays < 0 ? `${Math.abs(seguimientoPreventivo.dueDays)} días vencido` : `${seguimientoPreventivo.dueDays} días restantes`})`
+                    : 'Sin fecha límite'}
+                </li>
+                {seguimientoPreventivo.scheduled && (
+                  <li className="mb-0">
+                    <span className="fw-bold text-muted">Cita Programada:</span> {seguimientoPreventivo.scheduled} ({seguimientoPreventivo.executionState || seguimientoPreventivo.label})
+                  </li>
+                )}
               </ul>
             </div>
           </div>
@@ -319,9 +335,12 @@ function EquipmentHistory() {
                         <tr key={d.id}>
                           <td className="px-3"><span className="badge bg-light text-primary border">{d.inc.id ? `#${d.inc.id}` : 'Sin incidencia'}</span></td>
                           <td><span className="small">{d.fechaInicio || d.inc.fecha}</span></td>
-                          <td><span className={`badge ${d.tipoMantenimiento === 'Preventivo' ? 'bg-success' : 'bg-warning text-dark'}`}>{d.tipoMantenimiento || 'Correctivo'}</span></td>
+                          <td><span className={`badge ${d.tipoMantenimiento === 'Preventivo' ? 'bg-success' : d.tipoMantenimiento === 'Predictivo' ? 'bg-info text-dark' : 'bg-warning text-dark'}`}>{d.tipoMantenimiento || 'Correctivo'}</span></td>
                           <td><span className="small text-muted">{d.tecnicoId}</span></td>
-                          <td>{d.resultado || d.actividades || '-'}</td><td>{d.tiempoEmpleado ? `${d.tiempoEmpleado} hrs` : '-'}</td>
+                          <td>
+                            {d.resultado || d.actividades || '-'}
+                            {d.evidenciaCondicion && <small className="d-block text-muted">Evidencia: {d.evidenciaCondicion}</small>}
+                          </td><td>{d.tiempoEmpleado ? `${d.tiempoEmpleado} hrs` : '-'}</td>
                           <td><span className={`badge ${getEstadoBadge(d.inc.estado)}`}>{d.inc.estado}</span></td>
                           <td>
                             {d.inc.id ? <Link to={`/incidencias/${d.inc.id}`} className="btn btn-sm btn-outline-primary py-0">Ver</Link> : <span>Sin incidencia</span>}
