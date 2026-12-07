@@ -14,6 +14,7 @@ function EquipmentForm({ editId = null }) {
     laboratorio: '',
     estado: 'Disponible',
     fechaAdquisicion: new Date().toISOString().split('T')[0],
+    frecuenciaPreventivoMeses: 6,
     observaciones: '',
   });
 
@@ -51,6 +52,10 @@ function EquipmentForm({ editId = null }) {
     if (!formData.laboratorio) newErrors.laboratorio = 'Seleccione';
     if (!formData.estado) newErrors.estado = 'Seleccione';
     if (!formData.fechaAdquisicion) newErrors.fechaAdquisicion = 'Obligatorio';
+    const frequency = Number(formData.frecuenciaPreventivoMeses ?? 6);
+    if (!Number.isInteger(frequency) || frequency < 1 || frequency > 60) {
+      newErrors.frecuenciaPreventivoMeses = 'Indique un número entero de 1 a 60 meses.';
+    }
     
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -70,7 +75,7 @@ function EquipmentForm({ editId = null }) {
         setMessage({ type: 'error', text: 'El código de inventario ya está registrado.' });
         return;
       }
-      const payload = { ...formData, codigoPatrimonial: codigo };
+      const payload = { ...formData, codigoPatrimonial: codigo, frecuenciaPreventivoMeses: Number(formData.frecuenciaPreventivoMeses ?? 6) };
       if (editId) {
         await updateEquipo(editId, payload);
         setMessage({ type: 'success', text: 'Equipo actualizado exitosamente' });
@@ -211,6 +216,21 @@ function EquipmentForm({ editId = null }) {
                 className={`form-control ${errors.fechaAdquisicion ? 'is-invalid' : ''}`}
               />
               {errors.fechaAdquisicion && <div className="invalid-feedback">{errors.fechaAdquisicion}</div>}
+            </div>
+
+            <div className="col-md-6">
+              <label className="form-label fw-semibold">Frecuencia Preventiva (meses)</label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                step="1"
+                name="frecuenciaPreventivoMeses"
+                value={formData.frecuenciaPreventivoMeses ?? 6}
+                onChange={handleChange}
+                className="form-control"
+              />
+              {errors.frecuenciaPreventivoMeses && <div className="text-danger small">{errors.frecuenciaPreventivoMeses}</div>}
             </div>
 
             <div className="col-12">

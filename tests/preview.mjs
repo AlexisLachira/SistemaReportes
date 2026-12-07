@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { limaDate } from '../src/domain/predictive.js';
 const stopFile = resolve('tests/.preview-stop');
 await rm(stopFile, { force: true });
 const dir = await mkdtemp(join(tmpdir(), 'unp-preview-'));
@@ -11,6 +12,24 @@ const data = JSON.parse(await readFile('src/data/db.json', 'utf8'));
 data.incidencias = []; data.mantenimientos = []; data.historialIncidencias = [];
 data.equipos.forEach(e => { e.estado = 'Disponible'; });
 data.equipos[0].codigoPatrimonial = '740899504221';
+data.medicionesPredictivas = [];
+if (process.argv.includes('--predictivo')) {
+  const equipoId = data.equipos[0].id;
+  const today = Date.parse(`${limaDate()}T00:00:00Z`);
+  data.medicionesPredictivas = [[20, 60], [10, 70], [0, 80]].map(([daysAgo, valor], index) => ({
+    id: `demo-predictiva-${index + 1}`,
+    equipoId,
+    indicador: 'Temperatura bajo carga',
+    componente: 'CPU de demostración',
+    fecha: new Date(today - daysAgo * 86400000).toISOString().slice(0, 10),
+    valor,
+    unidad: '°C',
+    umbral: 85,
+    protocolo: 'Medición ficticia bajo carga constante',
+    referenciaTecnica: 'Umbral ficticio para el ejemplo académico, sin validez para equipos reales',
+    registradoPor: 'Simulación'
+  }));
+}
 const db = join(dir, 'db.json'); await writeFile(db, JSON.stringify(data));
 const children = [
   spawn(process.execPath, ['backend/dev-server.mjs', db, '3419', '127.0.0.1'], { windowsHide: true, stdio: ['ignore','pipe','pipe'] }),

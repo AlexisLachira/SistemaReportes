@@ -1,7 +1,8 @@
-import { sameId } from '../domain/maintenance';
+import { sameId, preventiveSchedule, maintenanceState, equipmentCanBeScheduled } from '../domain/maintenance';
+import { predictiveAssessment, predictiveStatusBadge } from '../domain/predictive';
 import { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
-import { getIncidents, getEquipos, getMantenimientos, getTecnicos, getHistorial } from '../services/api';
+import { getIncidents, getEquipos, getMantenimientos, getTecnicos, getHistorial, getMediciones } from '../services/api';
 import IncidentCard from '../components/IncidentCard';
 import Statistics from '../components/Statistics';
 import { AuthContext } from '../auth/AuthContext';
@@ -12,6 +13,7 @@ function Dashboard() {
   const [mantenimientos, setMantenimientos] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [historialGlobal, setHistorialGlobal] = useState([]);
+  const [mediciones, setMediciones] = useState([]);
   const [loading, setLoading] = useState(true);
   const { user } = useContext(AuthContext);
 
@@ -26,9 +28,13 @@ function Dashboard() {
         
         let tecsData = [];
         let histData = [];
+        let medsData = null;
         if (user.rol === 'administrador') {
           tecsData = await getTecnicos();
           histData = await getHistorial();
+        }
+        if (user.rol !== 'alumno') {
+          try { medsData = await getMediciones(); } catch { medsData = null; }
         }
 
         let dataRole = incidenciasData;
@@ -45,6 +51,7 @@ function Dashboard() {
         setMantenimientos(user.rol === 'administrador' ? mantsData : user.rol === 'tecnico' ? mantsData.filter(m => String(m.tecnicoId) === String(user.id)) : mantsData.filter(m => dataRole.some(i => String(i.id) === String(m.incidenciaId))));
         setTecnicos(tecsData);
         setHistorialGlobal(histData.sort((a, b) => new Date(b.fecha) - new Date(a.fecha)));
+        setMediciones(medsData);
       } catch (error) {
         console.error('Error al cargar datos del dashboard:', error);
       } finally {
@@ -104,6 +111,18 @@ function Dashboard() {
   const equiposOperativos = equipos.filter(e => e.estado === 'Disponible').length;
   const equiposAveriados = equipos.filter(e => e.estado === 'Dañado' || e.estado === 'Retirado').length;
   const equiposMantenimiento = equipos.filter(e => e.estado === 'En mantenimiento').length;
+
+  const resumenEquipos = user.rol === 'administrador'
+    ? equipos.map(eq => ({
+        eq,
+        preventivo: preventiveSchedule(eq, mantenimientos, incidencias),
+        predictivo: mediciones === null ? { status: 'No disponible', series: [] } : predictiveAssessment(eq, mediciones)
+      }))
+    : [];
+  const prevVencidos = resumenEquipos.filter(x => x.preventivo.complianceLabel === 'Preventivo vencido');
+  const prevProximos = resumenEquipos.filter(x => x.preventivo.complianceLabel === 'Preventivo próximo');
+  const alertasPredictivas = resumenEquipos.filter(x => ['Umbral alcanzado', 'Intervención recomendada'].includes(x.predictivo.status));
+  const programadosTecnico = user.rol === 'tecnico' ? mantenimientos.filter(m => !m.incidenciaId && !m.fechaFin) : [];
 
   const recientes = [...incidencias]
     .sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
@@ -165,6 +184,52 @@ function Dashboard() {
             </div>
             <div className="col-12 col-sm-6">
               <IncidentCard label="Mantenimientos Finalizados" valor={mantsFinalizados} icon="bi-check-circle" bg="success" />
+            </div>
+          </div>
+
+          <div className="card border-0 shadow-sm mb-4">
+            <div className="card-header bg-white border-bottom-0 pt-3 pb-0 d-flex justify-content-between align-items-center">
+              <h5 className="mb-0 fw-bold"><i className="bi bi-calendar2-check me-2 text-primary"></i>Trabajos Programados (Preventivo / Predictivo)</h5>
+              <Link to="/mis-mantenimientos" className="btn btn-sm btn-outline-primary">Ir a Mis Mantenimientos</Link>
+            </div>
+            <div className="card-body">
+              {programadosTecnico.length === 0 ? (
+                <p className="text-muted small mb-0">No tienes mantenimientos preventivos o predictivos pendientes.</p>
+              ) : (
+                <div className="table-responsive">
+                  <table className="table table-sm align-middle mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th>Equipo</th>
+                        <th>Tipo</th>
+                        <th>Fecha Programada</th>
+                        <th>Estado</th>
+                        <th className="text-end">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {programadosTecnico.slice(0, 5).map(m => {
+                        const eq = equipos.find(e => sameId(e.id, m.equipoId));
+                        return (
+                          <tr key={m.id}>
+                            <td className="fw-semibold">{eq?.codigoPatrimonial || m.codigoEquipo}</td>
+                            <td><span className={`badge ${m.tipoMantenimiento === 'Preventivo' ? 'bg-success' : 'bg-info text-dark'}`}>{m.tipoMantenimiento}</span></td>
+                            <td>{m.fechaProgramada || 'Sin fecha'}</td>
+                            <td><span className="badge bg-secondary">{maintenanceState(m)}</span></td>
+                            <td className="text-end">
+                              {eq && (
+                                <Link to={`/equipo/${encodeURIComponent(eq.codigoPatrimonial)}/historial`} className="btn btn-sm btn-outline-info">
+                                  Mediciones / Historial
+                                </Link>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </>
@@ -246,12 +311,77 @@ function Dashboard() {
       )}
 
       {user && user.rol === 'administrador' && (
-        <Statistics 
-          incidencias={incidencias} 
-          mantenimientos={mantenimientos}
-          tecnicos={tecnicos}
-          equipos={equipos}
-        />
+        <>
+          <div className="card border-0 shadow-sm mb-4">
+            <div className="card-header bg-white border-bottom-0 pt-3 pb-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <h5 className="mb-0 fw-bold"><i className="bi bi-shield-check me-2 text-primary"></i>Seguimiento Preventivo y Alertas Predictivas</h5>
+              <div className="d-flex gap-2">
+                <span className="badge bg-warning text-dark">Prev. vencidos: {prevVencidos.length}</span>
+                <span className="badge bg-info text-dark">Prev. próximos: {prevProximos.length}</span>
+                <span className="badge bg-danger">Alertas predictivas: {mediciones === null ? 'No disponible' : alertasPredictivas.length}</span>
+              </div>
+            </div>
+            <div className="card-body">
+              {alertasPredictivas.length === 0 && prevVencidos.length === 0 ? (
+                <p className="text-muted small mb-0">{mediciones === null ? 'No se pudo consultar la evaluación predictiva. No hay preventivos vencidos.' : 'No se registran alertas predictivas ni mantenimientos preventivos vencidos.'}</p>
+              ) : (
+                <div className="table-responsive">
+                  <table className="table table-sm align-middle mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th>Equipo</th>
+                        <th>Laboratorio</th>
+                        <th>Cumplimiento Preventivo</th>
+                        <th>Evaluación Predictiva</th>
+                        <th className="text-end">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...alertasPredictivas, ...prevVencidos.filter(p => !alertasPredictivas.some(a => sameId(a.eq.id, p.eq.id)))].slice(0, 6).map(({ eq, preventivo, predictivo }) => {
+                        const alertSeries = predictivo.series.find(s => ['Umbral alcanzado', 'Intervención recomendada'].includes(s.status));
+                        return (
+                          <tr key={eq.id}>
+                            <td className="fw-semibold text-primary">{eq.codigoPatrimonial}</td>
+                            <td>{eq.laboratorio}</td>
+                            <td>
+                              <span className="badge bg-secondary">{preventivo.complianceLabel}</span>
+                              {preventivo.due && <small className="text-muted ms-1">({preventivo.due})</small>}
+                            </td>
+                            <td><span className={`badge ${predictiveStatusBadge(predictivo.status)}`}>{predictivo.status}</span></td>
+                            <td className="text-end">
+                              <Link to={`/equipo/${encodeURIComponent(eq.codigoPatrimonial)}/historial`} className="btn btn-sm btn-outline-info me-2">
+                                Historial
+                              </Link>
+                              {alertSeries?.latest?.id && equipmentCanBeScheduled(eq, incidencias) && (
+                                <Link
+                                  to={`/mantenimientos?${new URLSearchParams({
+                                    equipoId: String(eq.id),
+                                    tipo: 'Predictivo',
+                                    medicion: alertSeries.latest.id
+                                  }).toString()}`}
+                                  className="btn btn-sm btn-outline-primary"
+                                >
+                                  Programar predictivo
+                                </Link>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <Statistics 
+            incidencias={incidencias} 
+            mantenimientos={mantenimientos}
+            tecnicos={tecnicos}
+            equipos={equipos}
+          />
+        </>
       )}
 
       <div className="row mt-4 g-4">
